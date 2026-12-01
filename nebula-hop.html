@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nebula Hop</title>
+
+<style>
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #090d20;
+    font-family: Arial, sans-serif;
+    color: white;
+  }
+
+  .game-container {
+    text-align: center;
+    padding: 16px;
+  }
+
+  h1 {
+    margin: 0 0 12px;
+    color: #8deaff;
+    letter-spacing: 4px;
+  }
+
+  canvas {
+    display: block;
+    width: min(420px, 92vw);
+    height: auto;
+    border: 2px solid #5366a3;
+    border-radius: 14px;
+    box-shadow: 0 0 30px #394b9b55;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .instructions {
+    color: #aab8dc;
+    font-size: 13px;
+    margin-top: 12px;
+  }
+</style>
+</head>
+
+<body>
+<div class="game-container">
+  <h1>NEBULA HOP</h1>
+
+  <canvas id="game" width="420" height="640">
+    Seu navegador não suporta Canvas.
+  </canvas>
+
+  <p class="instructions">
+    ESPAÇO ou CLIQUE para impulsionar o Lumo
+  </p>
+</div>
+
+<script>
+// ==========================================
+// 1. CONFIGURAÇÕES E ELEMENTOS
+// ==========================================
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const WIDTH = canvas.width;
+const HEIGHT = canvas.height;
+
+const GROUND_HEIGHT = 48;
+const GROUND_Y = HEIGHT - GROUND_HEIGHT;
+
+const GRAVITY = 1550;
+const JUMP_FORCE = -370;
+
+const OBSTACLE_SPEED = 175;
+const OBSTACLE_WIDTH = 68;
+const OBSTACLE_GAP = 170;
+const OBSTACLE_DISTANCE = 235;
+
+let player;
+let obstacles;
+let score;
+let gameState = "ready";
+
+let lastTime = 0;
+
+// Estrelas fixas para o cenário.
+const stars = Array.from({ length: 65 }, () => ({
+  x: Math.random() * WIDTH,
+  y: Math.random() * HEIGHT,
+  radius: Math.random() * 1.7 + 0.4,
+  alpha: Math.random() * 0.6 + 0.3
+}));
+
+// ==========================================
+// 2. INICIALIZAÇÃO
+// ==========================================
+
+function resetGame() {
+  player = {
+    x: 100,
+    y: HEIGHT / 2,
+    radius: 16,
+    velocity: 0,
+    rotation: 0
+  };
+
+  obstacles = [];
+  score = 0;
+
+  createObstacle(WIDTH + 80);
+
+  gameState = "ready";
+}
+
+function startGame() {
+  if (gameState === "ready") {
+    gameState = "playing";
+    flap();
+  } else if (gameState === "gameover") {
+    resetGame();
+    gameState = "playing";
+    flap();
+  }
+}
+
+// ==========================================
+// 3. PERSONAGEM E FÍSICA
+// ==========================================
+
+function flap() {
+  player.velocity = JUMP_FORCE;
+}
+
+function updatePlayer(deltaTime) {
+  // Gravidade aumenta a velocidade de queda.
+  player.velocity += GRAVITY * deltaTime;
+
+  // Atualiza a posição vertical.
+  player.y += player.velocity * deltaTime;
+
+  // Inclinação acompanha o movimento.
+  player.rotation = Math.min(
+    0.9,
+    Math.max(-0.55, player.velocity / 550)
+  );
+}
+
+function drawPlayer() {
+  ctx.save();
+
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.rotation);
+
+  // Pequena cauda luminosa.
+  ctx.fillStyle = "#ff9b69";
+  ctx.beginPath();
+  ctx.moveTo(-12, 0);
+  ctx.lineTo(-27, -7);
+  ctx.lineTo(-23, 2);
+  ctx.lineTo(-27, 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // Corpo do personagem.
+  const gradient = ctx.createLinearGradient(-15, -15, 15, 15);
+  gradient.addColorStop(0, "#fff0a8");
+  gradient.addColorStop(1, "#ff8d63");
+
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Olho.
+  ctx.fillStyle = "#18213f";
+  ctx.beginPath();
+  ctx.arc(6, -3, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Brilho.
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(-5, -8, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// ==========================================
+// 4. OBSTÁCULOS
+// ==========================================
+
+function createObstacle(x) {
+  const margin = 85;
+  const availableHeight =
+    GROUND_Y - OBSTACLE_GAP - margin * 2;
+
+  const gapY =
+    margin + Math.random() * availableHeight;
+
+  obstacles.push({
+    x: x,
+    width: OBSTACLE_WIDTH,
+    gapY: gapY,
+    passed: false
+  });
+}
+
+function updateObstacles(deltaTime) {
+  for (const obstacle of obstacles) {
+    obstacle.x -= OBSTACLE_SPEED * deltaTime;
+
+    // Pontuação quando o personagem ultrapassa o obstáculo.
+    if (
+      !obstacle.passed &&
+      obstacle.x + obstacle.width < player.x
+    ) {
+      obstacle.passed = true;
+      score+=5;
+    }
+  }
+
+  // Remove obstáculos que saíram da tela.
+  obstacles = obstacles.filter(
+    obstacle => obstacle.x + obstacle.width > 0
+  );
+
+  // Cria novos obstáculos.
+  const lastObstacle = obstacles[obstacles.length - 1];
+
+  if (
+    lastObstacle &&
+    lastObstacle.x < WIDTH - OBSTACLE_DISTANCE
+  ) {
+    createObstacle(WIDTH + 10);
+  }
+}
+
+function drawCrystal(x, y, width, height, inverted) {
+  if (height <= 0) return;
+
+  ctx.save();
+
+  const gradient = ctx.createLinearGradient(
+    x, y, x + width, y + height
+  );
+
+  gradient.addColorStop(0, "#43e0d0");
+  gradient.addColorStop(0.5, "#318ba9");
+  gradient.addColorStop(1, "#6054b9");
+
+  ctx.fillStyle = gradient;
+
+  // Forma geométrica facetada.
+  ctx.beginPath();
+
+  if (!inverted) {
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + width, y);
+    ctx.lineTo(x + width, y + height - 12);
+    ctx.lineTo(x + width * 0.72, y + height);
+    ctx.lineTo(x + width * 0.3, y + height - 5);
+    ctx.lineTo(x, y + height);
+  } else {
+    ctx.moveTo(x, y + height);
+    ctx.lineTo(x + width, y + height);
+    ctx.lineTo(x + width, y + 12);
+    ctx.lineTo(x + width * 0.72, y);
+    ctx.lineTo(x + width * 0.3, y + 5);
+    ctx.lineTo(x, y);
+  }
+
+  ctx.closePath();
+  ctx.fill();
+
+  // Facetas internas.
+  ctx.strokeStyle = "#b4fff5";
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 2;
+
+  ctx.beginPath();
+  ctx.moveTo(x + width * 0.3, y + 5);
+  ctx.lineTo(x + width * 0.45, y + height * 0.5);
+  ctx.lineTo(x + width * 0.3, y + height - 5);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawObstacles() {
+  for (const obstacle of obstacles) {
+    const topHeight = obstacle.gapY;
+    const bottomY = obstacle.gapY + OBSTACLE_GAP;
+    const bottomHeight = GROUND_Y - bottomY;
+
+    // Cristal superior.
+    drawCrystal(
+      obstacle.x,
+      0,
+      obstacle.width,
+      topHeight,
+      false
+    );
+
+    // Cristal inferior.
+    drawCrystal(
+      obstacle.x,
+      bottomY,
+      obstacle.width,
+      bottomHeight,
+      true
+    );
+  }
+}
+
+// ==========================================
+// 5. DETECÇÃO DE COLISÕES
+// ==========================================
+
+function circleRectCollision(cx, cy, radius, rx, ry, rw, rh) {
+  // Encontra o ponto mais próximo do círculo no retângulo.
+  const nearestX = Math.max(rx, Math.min(cx, rx + rw));
+  const nearestY = Math.max(ry, Math.min(cy, ry + rh));
+
+  const dx = cx - nearestX;
+  const dy = cy - nearestY;
+
+  return dx * dx + dy * dy < radius * radius;
+}
+
+function checkCollisions() {
+  const r = player.radius;
+
+  // Colisão com o topo.
+  if (player.y - r < 0) {
+    endGame();
+    return;
+  }
+
+  // Colisão com o chão.
+  if (player.y + r > GROUND_Y) {
+    endGame();
+    return;
+  }
+
+  // Colisão com os cristais.
+  for (const obstacle of obstacles) {
+    const topCollision = circleRectCollision(
+      player.x,
+      player.y,
+      r,
+      obstacle.x,
+      0,
+      obstacle.width,
+      obstacle.gapY
+    );
+
+    const bottomY = obstacle.gapY + OBSTACLE_GAP;
+
+    const bottomCollision = circleRectCollision(
+      player.x,
+      player.y,
+      r,
+      obstacle.x,
+      bottomY,
+      obstacle.width,
+      GROUND_Y - bottomY
+    );
+
+    if (topCollision || bottomCollision) {
+      endGame();
+      return;
+    }
+  }
+}
+
+function endGame() {
+  gameState = "gameover";
+}
+
+// ==========================================
+// 6. CENÁRIO E INTERFACE
+// ==========================================
+
+function drawBackground() {
+  const gradient = ctx.createLinearGradient(
+    0, 0, 0, HEIGHT
+  );
+
+  gradient.addColorStop(0, "#111936");
+  gradient.addColorStop(1, "#29204b");
+
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  // Estrelas.
+  for (const star of stars) {
+    ctx.globalAlpha = star.alpha;
+    ctx.fillStyle = "#ffffff";
+
+    ctx.beginPath();
+    ctx.arc(
+      star.x,
+      star.y,
+      star.radius,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  ctx.globalAlpha = 1;
+
+  // Pequena nebulosa decorativa.
+  const glow = ctx.createRadialGradient(
+    300, 270, 10,
+    300, 270, 180
+  );
+
+  glow.addColorStop(0, "#6650a522");
+  glow.addColorStop(1, "#6650a500");
+
+  ctx.fillStyle = glow;
+  ctx.fillRect(100, 80, 320, 380);
+}
+
+function drawGround() {
+  ctx.fillStyle = "#18254b";
+  ctx.fillRect(
+    0,
+    GROUND_Y,
+    WIDTH,
+    GROUND_HEIGHT
+  );
+
+  ctx.fillStyle = "#58dcca";
+  ctx.fillRect(0, GROUND_Y, WIDTH, 3);
+
+  // Pequenos detalhes do solo.
+  ctx.fillStyle = "#536a9b";
+
+  for (let x = 10; x < WIDTH; x += 35) {
+    ctx.fillRect(x, GROUND_Y + 17, 15, 3);
+  }
+}
+
+function drawScore() {
+  ctx.textAlign = "center";
+  ctx.font = "bold 48px Arial";
+
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#10152c";
+  ctx.strokeText(score, WIDTH / 2, 75);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(score, WIDTH / 2, 75);
+}
+
+function drawMessage(title, subtitle, extra) {
+  ctx.fillStyle = "#090e22cc";
+  ctx.fillRect(30, 220, WIDTH - 60, 180);
+
+  ctx.strokeStyle = "#6679bb";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(30, 220, WIDTH - 60, 180);
+
+  ctx.textAlign = "center";
+
+  ctx.fillStyle = "#8deaff";
+  ctx.font = "bold 30px Arial";
+  ctx.fillText(title, WIDTH / 2, 270);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "16px Arial";
+  ctx.fillText(subtitle, WIDTH / 2, 315);
+
+  ctx.fillStyle = "#aab8dc";
+  ctx.font = "14px Arial";
+  ctx.fillText(extra, WIDTH / 2, 350);
+}
+
+// ==========================================
+// 7. DESENHO COMPLETO
+// ==========================================
+
+function draw() {
+  drawBackground();
+  drawObstacles();
+  drawGround();
+  drawPlayer();
+  drawScore();
+
+  if (gameState === "ready") {
+    drawMessage(
+      "NEBULA HOP",
+      "Ajude Lumo a atravessar a nebulosa!",
+      "Clique ou pressione ESPAÇO para começar"
+    );
+  }
+
+  if (gameState === "gameover") {
+    drawMessage(
+      "FIM DE JOGO",
+      "Pontuação final: " + score,
+      "Clique ou pressione ESPAÇO para reiniciar"
+    );
+  }
+}
+
+// ==========================================
+// 8. ATUALIZAÇÃO DO JOGO
+// ==========================================
+
+function update(deltaTime) {
+  if (gameState !== "playing") return;
+
+  updatePlayer(deltaTime);
+  updateObstacles(deltaTime);
+  checkCollisions();
+}
+
+// ==========================================
+// 9. CONTROLES
+// ==========================================
+
+function handleAction() {
+  if (gameState === "ready") {
+    startGame();
+  } else if (gameState === "playing") {
+    flap();
+  } else if (gameState === "gameover") {
+    startGame();
+  }
+}
+
+document.addEventListener("keydown", event => {
+  if (event.code === "Space") {
+    event.preventDefault();
+
+    if (!event.repeat) {
+      handleAction();
+    }
+  }
+});
+
+canvas.addEventListener("pointerdown", event => {
+  event.preventDefault();
+  handleAction();
+});
+
+// ==========================================
+// 10. LOOP PRINCIPAL
+// ==========================================
+
+function gameLoop(timestamp) {
+  let deltaTime = (timestamp - lastTime) / 1000;
+
+  // Evita saltos grandes após uma pausa na aba.
+  deltaTime = Math.min(deltaTime, 0.033);
+
+  lastTime = timestamp;
+
+  update(deltaTime);
+  draw();
+
+  requestAnimationFrame(gameLoop);
+}
+
+// Inicializa o jogo.
+resetGame();
+requestAnimationFrame(gameLoop);
+
+</script>
+</body>
+</html>
